@@ -4,10 +4,6 @@ Compares ways to fine-tune a small encoder model, DistilBERT, for three-class tw
 positive): training only the classifier head, a hyperparameter search, and prompt tuning. LoRA, IA3 and full
 fine-tuning, and ModernBERT as a second model, are implemented and tested but have no recorded results.
 
-[PEFT-sentiment](https://github.com/YuriiTseplitskyi/PEFT-sentiment) is a different experiment: it trains ModernBERT on
-YouTube comments or financial news and then adapts it to tweets. This project stays on one tweet data set and compares
-which parts of the model to train.
-
 ![Accuracy by method](results/methods.png)
 
 ## Result

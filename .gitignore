@@ -1,4 +1,11 @@
-*.docx
-*.zip
-models/
-*.pdf
+__pycache__/
+.venv/
+.env
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.idea/
+/data/raw/
+/data/processed/
+/data/original/
+/runs/

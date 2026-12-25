@@ -7,7 +7,7 @@ import pytest
 from conftest import CPU
 
 from sentiment.__main__ import main
-from sentiment.models import METHODS
+from sentiment.models import METHODS, load
 from sentiment.training import compute_metrics, evaluate, read_split, search, selection_split, train
 
 FAST = {"epochs": 1, "batch_size": 16, "warmup_steps": 0}
@@ -77,3 +77,13 @@ def test_cli_trains_and_evaluates(tiny, data_dir, tmp_path, monkeypatch, capsys)
 def test_cli_reports_a_missing_run(tmp_path):
     with pytest.raises(SystemExit, match="error: .*run.json"):
         main(["evaluate", "--run", str(tmp_path / "none"), "--test", "x.csv"])
+
+
+def test_random_head_is_the_same_in_every_run(tiny, data_dir, tmp_path):
+    """Pretrained checkpoints have no classifier head, so it gets random weights on loading."""
+    model, tokenizer = load(tiny["distilbert"])
+    encoder = str(tmp_path / "encoder")
+    model.base_model.save_pretrained(encoder)
+    tokenizer.save_pretrained(encoder)
+    runs = [train("baseline", encoder, data_dir, tmp_path / n, FAST, **CPU) for n in "ab"]
+    assert runs[0] == runs[1]

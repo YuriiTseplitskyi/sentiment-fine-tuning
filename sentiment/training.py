@@ -17,12 +17,14 @@ from transformers import (
     Trainer,
     TrainerCallback,
     TrainingArguments,
+    set_seed,
 )
 
 from sentiment.data import LABELS
 from sentiment.models import METHODS, Method, apply_method, count_parameters, load
 
 MAX_LENGTH = 128
+SEED = 42
 RUN_FILE = "run.json"
 
 
@@ -83,7 +85,7 @@ def make_trainer(model, tokenizer, out_dir: Path, settings: Method, train=None, 
         "weight_decay": settings.weight_decay,
         "logging_steps": 400,
         "report_to": "none",
-        "seed": 42,
+        "seed": SEED,
     }
     if val is not None:
         options |= {
@@ -120,6 +122,7 @@ def train(
 ) -> dict:
     """Train one method, save it with its settings and return the test metrics."""
     settings = replace(METHODS[method], **overrides)
+    set_seed(SEED)  # Before loading: the classifier head starts from random weights.
     model, tokenizer = load(model_name)
     model = apply_method(model, method, model_name)
     trainable, total = count_parameters(model)
@@ -201,6 +204,7 @@ def search(
             warmup_steps=trial.suggest_int("warmup_steps", 0, 500),
             weight_decay=trial.suggest_float("weight_decay", 1e-6, 1e-2, log=True),
         )
+        set_seed(SEED)
         model, tokenizer = load(model_name)
         model = apply_method(model, method, model_name)
         trainer = make_trainer(
@@ -218,7 +222,7 @@ def search(
 
     study = optuna.create_study(
         direction="maximize",
-        sampler=optuna.samplers.TPESampler(seed=42),
+        sampler=optuna.samplers.TPESampler(seed=SEED),
         pruner=optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=2),
     )
     study.optimize(objective, n_trials=trials)

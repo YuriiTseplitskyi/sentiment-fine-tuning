@@ -23,6 +23,7 @@ show how the model does on new tweets.
 - Always answering "Neutral" gives 0.344 (285 of 828).
 - Prompt tuning was run with three text prefixes: 0.894, 0.900 and 0.919. The table has the best one,
   "Sentiment classification of this message:".
+- The 2,073 s is that one trial. The 17 trials that finished took 37,040 s together.
 - All runs are in `results/runs.csv`, and the metrics after each epoch in `results/eval_history.csv`.
 
 ## How it works
@@ -57,9 +58,11 @@ tests/                    offline tests on tiny random models
 
 ## Run
 
-Python 3.12. The first line installs the CPU build of torch; skip it to get the default build.
+Python 3.12. The first `pip` line installs the CPU build of torch; skip it to get the default build.
 
 ```bash
+git clone https://github.com/YuriiTseplitskyi/sentiment-fine-tuning
+cd sentiment-fine-tuning
 pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 python -m sentiment demo
@@ -110,13 +113,15 @@ licence CC0. The repository has the complete test file (1,000 tweets, 828 after 
   starting fresh, so they are not independent. Pruning compared the training loss as if higher were better, so it
   stopped 23 of 40 trials for the wrong reason.
 - `docs/report.pdf` differs from the logs. The logs are used here:
-  - Baseline accuracy is 0.360 in the report and 0.322 in the log. The head is random, so it changes between runs.
+  - Baseline accuracy is 0.360 in the report and 0.322 in the log. The random head was not seeded, so it differed
+    between runs. The current code seeds it.
   - The search result in the report (0.7295) is the last finished trial. The best trial, whose settings the report
     lists as best, reached 0.795.
   - The report says prompt tuning trains only the prompt and is the cheapest method. The PEFT library also trained the
     classifier head, and it took 2.5 times as long as the head alone with the same epochs and batch size.
   - The report calls DistilBERT a large language model. It is a small encoder with 67 million parameters.
-- The full training commands were not run with the current code and library versions, only the smoke run and the tests.
+- With the current code and library versions only the smoke run, the tests and `train --method baseline` were run
+  (the last one with the pretrained DistilBERT on a CPU). No method was trained on the full data.
   The recorded runs used transformers 4.44.2 and peft 0.12.0, and results will not match exactly.
 - The original TensorBoard logs and notebooks are in the git history (commit `62b5c33`).
 

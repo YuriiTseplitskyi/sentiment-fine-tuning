@@ -1,61 +1,125 @@
+# Sentiment fine-tuning
 
-# Sentiment Analysis
+Compares ways to fine-tune a small encoder model, DistilBERT, for three-class tweet sentiment (negative, neutral,
+positive): training only the classifier head, a hyperparameter search, and prompt tuning. LoRA, IA3 and full
+fine-tuning, and ModernBERT as a second model, are implemented and tested but have no recorded results.
 
-## Overview
+![Accuracy by method](results/methods.png)
 
-This project focuses on sentiment analysis of Twitter posts datasets. The project includes data preprocessing, model training, hyperparameter tuning, and evaluation.
+## Result
 
-## Project Structure
+Recorded in September 2024 with `distilbert-base-uncased`, measured on the 828 test tweets of the Kaggle set.
+**These numbers are too optimistic:** 592 of the 828 test tweets (71.5 %) are word for word in the training set after
+cleaning, and 826 share their tweet id with a training tweet. They compare the methods on this split; they do not
+show how the model does on new tweets.
 
-```plaintext
-Sentiment Analysis/
-├── .venv/                                  # Virtual environment
-├── data/                                   # Data files
-│   │
-│   ├── twitter_test.csv                    # Raw data files
-│   ├── twitter_train.csv                    
-│   │                             
-│   └── cleaned/                            # Cleaned datasets
-│       ├── test.csv                                     
-│       └── train.csv                     
-│
-├── logs/                                   # Training and tuning logs
-│   ├── baseline/                           
-│   ├── final_model/                        
-│   ├── hyperparam_tuning/                   
-│   ├── prompt_tuning/                      
-│   │   ├── prompt_tuning_0/                
-│   │   ├── prompt_tuning_1/                
-│   │   └── prompt_tuning_2/                
-│   └── unfrozen_layers/
-│                    
-├── notebooks/                              # Jupyter notebooks for experiments
-│   ├── baseline.ipynb    
-│   ├── eda.ipynb               
-│   ├── fine_tuning.ipynb                   
-│   └── text_preprocessing.ipynb
-│            
-├── .gitignore                                                                                        
-├── README.md                              
-└── requirements.txt                        
+| Method | Trainable parameters | Accuracy | Weighted F1 | Training time |
+|---|---:|---:|---:|---:|
+| Nothing trained (random classifier head) | 0 | 0.322 | 0.159 | none |
+| Classifier head, default settings | 592,899 | 0.709 | 0.706 | 3,298 s |
+| Classifier head, best of 40 search trials | 592,899 | 0.795 | 0.793 | 2,073 s |
+| Prompt tuning + classifier head | 604,419 | **0.919** | **0.919** | 5,123 s |
+
+- Always answering "Neutral" gives 0.344 (285 of 828).
+- Prompt tuning was run with three text prefixes: 0.894, 0.900 and 0.919. The table has the best one,
+  "Sentiment classification of this message:".
+- All runs are in `results/runs.csv`, and the metrics after each epoch in `results/eval_history.csv`.
+
+## How it works
+
+1. `preprocess` drops the "Irrelevant" class, cleans the text and maps the labels to 0, 1, 2.
+2. `train` loads a pretrained encoder with a new classifier head, freezes it, and unfreezes what the method trains:
+
+| `--method` | Trains |
+|---|---|
+| `baseline` | nothing, only evaluates |
+| `classifier` | the classifier head |
+| `lora` | rank 16 updates of the attention projections, and the head |
+| `ia3` | scaling vectors on attention and feed-forward outputs, and the head |
+| `prompt` | 15 virtual tokens before the tweet, and the head |
+| `full` | all weights |
+
+3. The checkpoint with the best validation accuracy is kept, then measured once on the test set.
+
+## Structure
+
+```
+sentiment/data.py         download, cleaning, labels, splits
+sentiment/models.py       methods, target modules per model, tiny model for tests
+sentiment/training.py     training, metrics, evaluation, Optuna search
+sentiment/__main__.py     command line
+scripts/plot_results.py   draws results/methods.png from results/runs.csv
+results/                  metrics of the recorded runs
+data/                     test set and a small training sample
+docs/report.pdf           report from 2024 (see Limits for corrections)
+tests/                    offline tests on tiny random models
 ```
 
+## Run
 
-## Usage
+Python 3.12. The first line installs the CPU build of torch; skip it to get the default build.
 
-1. **Data Preprocessing**:
-    - Run the `text_preprocessing.ipynb` notebook in the `notebooks/` directory to clean and preprocess the data.
+```bash
+pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt
+python -m sentiment demo
+```
 
-2. **Model Training**:
-    - Use `fine_tuning.ipynb` for training and fine-tuning models.
-    - The baseline model can be found in `baseline.ipynb`.
+The demo is a smoke run: a tiny model with random weights takes 6 training steps per method on 48 bundled tweets.
+It shows that training, saving and loading work. Its metrics mean nothing.
 
-3. **Model Evaluation**:
-    - Logs for different models and their evaluations can be found in the `logs/` directory.
+Full training needs a GPU and downloads the pretrained model from Hugging Face:
 
-4. **Experiment Tracking**:
-    - Experiment logs for baseline, hyperparameter tuning, prompt tuning, and models with unfrozen layers are stored in the respective subdirectories under `logs/`.
-   
+```bash
+python -m sentiment download
+python -m sentiment preprocess
+python -m sentiment train --method lora
+python -m sentiment train --method lora --model answerdotai/ModernBERT-base --out runs/lora_modernbert
+python -m sentiment evaluate --run runs/lora
+python -m sentiment search --method classifier --trials 40
+```
 
+`preprocess` makes a clean split by default: training tweets that share an id or text with a test tweet are removed,
+and a validation set is held out by tweet id (50,190 train, 5,392 validation, 828 test). For the split of the
+recorded runs:
 
+```bash
+python -m sentiment preprocess --split original --out data/original
+python -m sentiment train --method prompt --data data/original
+```
 
+## Test
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+## Data
+
+[Twitter Sentiment Analysis](https://www.kaggle.com/datasets/jp797498e/twitter-entity-sentiment-analysis) on Kaggle,
+licence CC0. The repository has the complete test file (1,000 tweets, 828 after dropping "Irrelevant") and a sample of
+360 training rows. `python -m sentiment download` gets the rest (74,682 training rows, 10 MB) without an account.
+
+## Limits
+
+- **Train and test overlap** in the recorded runs, as described under Result. No model has been trained on the clean
+  split yet, so there is no honest accuracy for new tweets.
+- The recorded runs had no validation set. The best epoch, search trial and text prefix were picked on the test set.
+- The recorded search had two faults, both fixed in this code. All trials continued from the same model instead of
+  starting fresh, so they are not independent. Pruning compared the training loss as if higher were better, so it
+  stopped 23 of 40 trials for the wrong reason.
+- `docs/report.pdf` differs from the logs. The logs are used here:
+  - Baseline accuracy is 0.360 in the report and 0.322 in the log. The head is random, so it changes between runs.
+  - The search result in the report (0.7295) is the last finished trial. The best trial, whose settings the report
+    lists as best, reached 0.795.
+  - The report says prompt tuning trains only the prompt and is the cheapest method. The PEFT library also trained the
+    classifier head, and it took 2.5 times as long as the head alone with the same epochs and batch size.
+  - The report calls DistilBERT a large language model. It is a small encoder with 67 million parameters.
+- The full training commands were not run with the current code and library versions, only the smoke run and the tests.
+  The recorded runs used transformers 4.44.2 and peft 0.12.0, and results will not match exactly.
+- The original TensorBoard logs and notebooks are in the git history (commit `62b5c33`).
+
+## License
+
+MIT, see [LICENSE](LICENSE). The data set is CC0.
